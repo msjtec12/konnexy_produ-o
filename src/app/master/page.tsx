@@ -111,15 +111,18 @@ export default function MasterPage() {
   }
 
   if (authRequired) {
+    const isDemo = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
     return (
       <LoginGate
         title="Konnexy Master"
         subtitle="Administração multi-tenant da plataforma (/master)"
-        defaultEmail="master@konnexy.com.br"
-        defaultPassword="Konnexy@2026"
+        defaultEmail={isDemo ? "master@konnexy.com.br" : ""}
+        defaultPassword={isDemo ? "Konnexy@2026" : ""}
         accentClass="bg-rose-700 hover:bg-rose-600"
         onSuccess={loadData}
-        extraHint="Demo Master: master@konnexy.com.br • Senha: Konnexy@2026"
+        extraHint={
+          isDemo ? "Modo demonstração ativo: master@konnexy.com.br" : undefined
+        }
       />
     );
   }

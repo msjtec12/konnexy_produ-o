@@ -1,10 +1,14 @@
 import fs from "fs";
-import os from "os";
 import path from "path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PGlite } from "@electric-sql/pglite";
 import { PrismaPGlite } from "pglite-prisma-adapter";
 import { PrismaClient } from "@/generated/prisma/client";
+import {
+  assertProductionDatabaseConfig,
+  isProductionRuntime,
+  isValidPostgresUrl,
+} from "./env";
 
 type GlobalPrismaStore = {
   prisma?: PrismaClient;
@@ -60,12 +64,15 @@ export function isPgliteUrl(url: string | undefined): boolean {
   return url.startsWith("pglite://");
 }
 
-export async function createIsolatedTestDatabase(): Promise<{
+export async function createIsolatedTestDatabase(dataDir = "memory://"): Promise<{
   prisma: PrismaClient;
   pglite: PGlite;
   cleanup: () => Promise<void>;
 }> {
-  const pglite = new PGlite("memory://");
+  if (dataDir !== "memory://") {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+  const pglite = new PGlite(dataDir);
   await ensurePgliteSchema(pglite);
   const adapter = new PrismaPGlite(pglite);
   const prisma = new PrismaClient({ adapter });
@@ -85,20 +92,26 @@ function getOrCreateClient(): PrismaClient {
     return globalStore.prisma;
   }
 
-  const dbUrl = process.env.DATABASE_URL;
+  // Em produção comercial, valida estritamente DATABASE_URL PostgreSQL real (Neon/Postgres)
+  // e proíbe fallback PGlite ou /tmp.
+  const dbUrl = assertProductionDatabaseConfig();
 
-  if (!isPgliteUrl(dbUrl) && dbUrl) {
+  if (isValidPostgresUrl(dbUrl)) {
     const adapter = new PrismaPg({ connectionString: dbUrl });
     const client = new PrismaClient({ adapter });
     globalStore.prisma = client;
     return client;
   }
 
+  if (isProductionRuntime()) {
+    throw new Error(
+      "[KONNEXY INFRA] PGlite não pode ser utilizado em produção comercial."
+    );
+  }
+
   const localBaseDir =
     process.env.KONNEXY_DATA_DIR?.trim() ||
-    (process.env.VERCEL
-      ? path.join(os.tmpdir(), "konnexy-producao")
-      : path.join(process.cwd(), ".data"));
+    path.join(process.cwd(), ".data");
 
   const dataDir =
     dbUrl === "pglite://memory"

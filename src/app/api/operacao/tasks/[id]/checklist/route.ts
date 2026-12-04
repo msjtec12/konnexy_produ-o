@@ -8,17 +8,22 @@ const checklistSchema = z.object({
   completed: z.boolean(),
 });
 
-export async function PATCH(request: Request) {
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
     const session = assertTenantSession(await getSessionFromCookies(), [
       "OPERATOR",
       "SUPERVISOR",
       "ADMIN",
     ]);
+    const { id } = await context.params;
     const body = checklistSchema.parse(await request.json());
 
     const item = await toggleChecklistItem({
       tenantId: session.tenantId,
+      taskId: id,
       checklistItemId: body.checklistItemId,
       actorId: session.userId,
       completed: body.completed,

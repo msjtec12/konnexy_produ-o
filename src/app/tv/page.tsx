@@ -69,9 +69,12 @@ function TvBoardInner() {
   const [clock, setClock] = useState("");
 
   const loadBoard = useCallback(async () => {
-    const query = tvToken ? `?token=${encodeURIComponent(tvToken)}` : "";
     try {
-      const res = await fetch(`/api/tv${query}`, { cache: "no-store" });
+      const headers: Record<string, string> = {};
+      if (tvToken) {
+        headers["x-tv-token"] = tvToken;
+      }
+      const res = await fetch("/api/tv", { cache: "no-store", headers });
       const json = await res.json();
       if (!res.ok) {
         setError(json.error || "Não autorizado.");
@@ -79,6 +82,10 @@ function TvBoardInner() {
       } else {
         setError(null);
         setData(json);
+        // Remove ?token= da barra de endereço para evitar vazamento em histórico/screenshots
+        if (typeof window !== "undefined" && window.location.search.includes("token=")) {
+          window.history.replaceState({}, "", "/tv");
+        }
       }
     } catch {
       setError("Sem conexão com o servidor.");

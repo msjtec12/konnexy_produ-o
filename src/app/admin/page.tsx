@@ -277,14 +277,19 @@ export default function AdminPage() {
   }
 
   if (authRequired) {
+    const isDemo = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
     return (
       <LoginGate
         title="Administração da Empresa"
         subtitle="Acesso exclusivo para gestores e equipe comercial (/admin)"
-        defaultEmail="admin@aurora.com.br"
-        defaultPassword="Aurora@2026"
+        defaultEmail={isDemo ? "admin@aurora.com.br" : ""}
+        defaultPassword={isDemo ? "Aurora@2026" : ""}
         onSuccess={loadData}
-        extraHint="Demo: admin@aurora.com.br ou comercial@aurora.com.br • Senha: Aurora@2026"
+        extraHint={
+          isDemo
+            ? "Modo demonstração ativo: admin@aurora.com.br ou comercial@aurora.com.br"
+            : undefined
+        }
       />
     );
   }

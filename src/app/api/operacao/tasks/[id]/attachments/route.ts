@@ -3,8 +3,16 @@ import { assertTenantSession, getSessionFromCookies } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { handleApiError, jsonOk } from "@/lib/api-helpers";
 
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+]);
+
 const uploadSchema = z.object({
-  title: z.string().min(2),
+  title: z.string().min(2).max(160),
   fileUrl: z.string().min(10),
   mimeType: z.string().default("image/jpeg"),
   kind: z
@@ -25,8 +33,28 @@ export async function POST(
     ]);
     const { id } = await context.params;
     const body = uploadSchema.parse(await request.json());
-    const db = await getDb();
 
+    if (!ALLOWED_MIME_TYPES.has(body.mimeType.toLowerCase())) {
+      return jsonOk(
+        {
+          error:
+            "Tipo de arquivo não permitido. Aceitos: JPEG, PNG, WebP, PDF ou TXT.",
+        },
+        415
+      );
+    }
+
+    const isSafeUrl =
+      body.fileUrl.startsWith("https://") ||
+      body.fileUrl.startsWith(`data:${body.mimeType.toLowerCase()};base64,`);
+    if (!isSafeUrl) {
+      return jsonOk(
+        { error: "Formato de URL/anexo inválido ou incompatível com o MIME informado." },
+        400
+      );
+    }
+
+    const db = await getDb();
     const task = await db.productionTask.findFirst({
       where: { id, tenantId: session.tenantId },
       select: { id: true, productionOrderId: true },
@@ -35,7 +63,6 @@ export async function POST(
       return jsonOk({ error: "Tarefa não encontrada." }, 404);
     }
 
-    // Limite defensivo de payload para evidências base64
     if (body.fileUrl.length > 2_500_000) {
       return jsonOk(
         { error: "Arquivo excede o limite de 2MB para upload direto." },
@@ -51,7 +78,7 @@ export async function POST(
         kind: body.kind,
         title: body.title.trim(),
         fileUrl: body.fileUrl,
-        mimeType: body.mimeType,
+        mimeType: body.mimeType.toLowerCase(),
         // Operador comum não publica foto ao cliente automaticamente sem autorização
         isCustomerVisible:
           session.role === "OPERATOR" ? false : body.isCustomerVisible,

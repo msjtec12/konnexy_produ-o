@@ -386,15 +386,18 @@ export default function SupervisorPage() {
   }
 
   if (authRequired) {
+    const isDemo = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
     return (
       <LoginGate
         title="Torre de Controle do Supervisor"
         subtitle="Gestão operacional em tempo real (/supervisor)"
-        defaultEmail="supervisor@aurora.com.br"
-        defaultPassword="Aurora@2026"
+        defaultEmail={isDemo ? "supervisor@aurora.com.br" : ""}
+        defaultPassword={isDemo ? "Aurora@2026" : ""}
         accentClass="bg-sky-700 hover:bg-sky-600"
         onSuccess={() => loadOverview()}
-        extraHint="Demo: supervisor@aurora.com.br • Senha: Aurora@2026"
+        extraHint={
+          isDemo ? "Modo demonstração ativo: supervisor@aurora.com.br" : undefined
+        }
       />
     );
   }

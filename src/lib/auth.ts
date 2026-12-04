@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import type { UserRole } from "@/generated/prisma/client";
 import { getDb } from "./db";
 import { sha256, verifySecret } from "./crypto";
+import { getAuthSecretStrict } from "./env";
 
 export const SESSION_COOKIE_NAME = "konnexy_session";
 export const TERMINAL_COOKIE_NAME = "konnexy_terminal";
@@ -28,10 +29,7 @@ export interface TerminalPayload {
 }
 
 function getSecretKey(): Uint8Array {
-  const raw =
-    process.env.AUTH_SECRET ||
-    "konnexy-dev-secret-change-in-production-32chars-minimum";
-  return new TextEncoder().encode(raw);
+  return new TextEncoder().encode(getAuthSecretStrict());
 }
 
 export async function signSessionToken(

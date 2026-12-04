@@ -4,7 +4,10 @@ import { assertTenantSession, getSessionFromCookies } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { generateSecureToken, sha256 } from "@/lib/crypto";
 import { handleApiError, jsonOk } from "@/lib/api-helpers";
-import { updatePromisedDeliveryDate } from "@/lib/workflow-engine";
+import {
+  cancelProductionOrder,
+  updatePromisedDeliveryDate,
+} from "@/lib/workflow-engine";
 
 const patchOrderSchema = z.discriminatedUnion("action", [
   z.object({
@@ -31,6 +34,10 @@ const patchOrderSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("REPLY_CUSTOMER"),
     message: z.string().min(1),
+  }),
+  z.object({
+    action: z.literal("CANCEL_ORDER"),
+    reason: z.string().min(3),
   }),
 ]);
 
@@ -194,6 +201,17 @@ export async function PATCH(
         portalPath: `/acompanhar/${rawToken}`,
         expiresAt: token.expiresAt,
       });
+    }
+
+    if (body.action === "CANCEL_ORDER") {
+      const cancelled = await cancelProductionOrder({
+        tenantId: session.tenantId,
+        productionOrderId: order.id,
+        actorId: session.userId,
+        actorName: session.name,
+        reason: body.reason,
+      });
+      return jsonOk({ order: cancelled });
     }
 
     // REPLY_CUSTOMER

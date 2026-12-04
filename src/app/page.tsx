@@ -9,6 +9,8 @@ import {
   ArrowRight,
 } from "lucide-react";
 
+const IS_DEMO = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
 const ENVIRONMENTS = [
   {
     href: "/admin",
@@ -18,7 +20,7 @@ const ENVIRONMENTS = [
       "Pedidos comerciais, cadastro de clientes com consentimentos, terminais autorizados, white-label e editor visual React Flow (etapas internas → públicas).",
     icon: Building2,
     color: "from-slate-900 to-slate-700",
-    hint: "admin@aurora.com.br / Aurora@2026",
+    hint: IS_DEMO ? "Demo: admin@aurora.com.br" : "Acesso restrito corporativo",
   },
   {
     href: "/supervisor",
@@ -28,37 +30,37 @@ const ENVIRONMENTS = [
       "Kanban de ordens, capacidade por setor, resolução de bloqueios, qualidade/retrabalho, calendário de entregas e KPIs reais com polling inteligente.",
     icon: ClipboardCheck,
     color: "from-sky-700 to-sky-500",
-    hint: "supervisor@aurora.com.br / Aurora@2026",
+    hint: IS_DEMO ? "Demo: supervisor@aurora.com.br" : "Gestão operacional",
   },
   {
     href: "/operacao",
     title: "/operacao — Modo Operacional PWA",
     role: "Funcionários / Chão de Fábrica",
     description:
-      "Mobile-first, botões grandes e alto contraste, PIN em terminal autorizado, troca rápida, QR Code, checklists obrigatórios e fila offline em IndexedDB.",
+      "Mobile-first, botões grandes e alto contraste, PIN em terminal autorizado, troca rápida, QR Code por câmera e fila offline em IndexedDB.",
     icon: Factory,
     color: "from-amber-600 to-orange-500",
-    hint: "Terminal TERM-FABRICA-01 • PIN 1234",
+    hint: IS_DEMO ? "Terminal TERM-FABRICA-01 • PIN" : "Terminal autorizado + PIN",
   },
   {
-    href: "/acompanhar/aurora-demo-token-2026",
+    href: IS_DEMO ? "/acompanhar/aurora-demo-token-2026" : "/admin",
     title: "/acompanhar/[token] — Portal do Cliente",
     role: "Cliente Final (White-Label)",
     description:
       "Rastreamento estilo e-commerce com etapas públicas reais, fotos autorizadas, aprovação de projeto, confirmação de entrega e pesquisa de satisfação.",
     icon: PackageCheck,
     color: "from-emerald-600 to-teal-500",
-    hint: "Token demo pronto • Código verificação: 4321",
+    hint: IS_DEMO ? "Link demo disponível" : "Acesso via link seguro individual",
   },
   {
-    href: "/tv?token=TV-AURORA-2026",
+    href: "/tv",
     title: "/tv — Painel Televisor 16:9",
     role: "Fábrica / Read-Only",
     description:
       "Tipografia gigante de alto contraste, atualização automática, ordens prioritárias, capacidade por setor, alertas operacionais e entregas programadas.",
     icon: MonitorPlay,
     color: "from-violet-700 to-indigo-600",
-    hint: "Token TV demo: TV-AURORA-2026",
+    hint: "Token de TV dedicado ou sessão",
   },
   {
     href: "/master",
@@ -68,7 +70,7 @@ const ENVIRONMENTS = [
       "Governança multi-empresa, provisionamento de tenants, planos, isolamento e monitoramento de eventos Outbox/Inngest.",
     icon: ShieldCheck,
     color: "from-rose-700 to-pink-600",
-    hint: "master@konnexy.com.br / Konnexy@2026",
+    hint: "Governança da plataforma",
   },
 ];
 

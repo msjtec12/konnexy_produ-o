@@ -373,6 +373,14 @@ export async function transitionTask(params: {
     );
   }
 
+  if (task.productionOrder.status === "CANCELLED") {
+    throw new DomainError(
+      "Esta ordem de produção foi cancelada e não aceita novas movimentações.",
+      409,
+      "ORDER_CANCELLED"
+    );
+  }
+
   if (task.productionOrder.status === "BLOCKED") {
     throw new DomainError(
       "A ordem de produção está bloqueada. Aguarde a resolução do supervisor.",
@@ -503,8 +511,15 @@ export async function transitionTask(params: {
   }
 
   const outcome = await db.$transaction(async (tx) => {
-    const updatedTask = await tx.productionTask.update({
-      where: { id: task.id },
+    // Atualização otimista atômica com trava de versão e status no PostgreSQL:
+    // impede conclusão duplicada ou condição de corrida entre dois funcionários.
+    const atomicUpdate = await tx.productionTask.updateMany({
+      where: {
+        id: task.id,
+        tenantId: params.tenantId,
+        version: task.version,
+        status: task.status,
+      },
       data: {
         status: nextStatus,
         completedQuantity: nextCompletedQty,
@@ -518,6 +533,18 @@ export async function transitionTask(params: {
         totalActiveSeconds: task.totalActiveSeconds + additionalSeconds,
         version: { increment: 1 },
       },
+    });
+
+    if (atomicUpdate.count === 0) {
+      throw new DomainError(
+        "Conflito de concorrência: esta tarefa foi alterada simultaneamente por outro usuário.",
+        409,
+        "CONCURRENT_MODIFICATION"
+      );
+    }
+
+    const updatedTask = await tx.productionTask.findUniqueOrThrow({
+      where: { id: task.id },
       include: { stageNode: { include: { publicStage: true } } },
     });
 
@@ -796,19 +823,39 @@ export async function transitionTask(params: {
 
 export async function toggleChecklistItem(params: {
   tenantId: string;
+  taskId?: string;
   checklistItemId: string;
   actorId: string;
   completed: boolean;
 }) {
   const db = await getDb();
   const item = await db.taskChecklistItem.findFirst({
-    where: { id: params.checklistItemId, tenantId: params.tenantId },
+    where: {
+      id: params.checklistItemId,
+      tenantId: params.tenantId,
+      ...(params.taskId ? { taskId: params.taskId } : {}),
+    },
+    include: {
+      task: {
+        select: { status: true, productionOrder: { select: { status: true } } },
+      },
+    },
   });
   if (!item) {
     throw new DomainError(
       "Item de checklist não encontrado.",
       404,
       "CHECKLIST_ITEM_NOT_FOUND"
+    );
+  }
+  if (
+    item.task.status === "COMPLETED" ||
+    item.task.productionOrder.status === "CANCELLED"
+  ) {
+    throw new DomainError(
+      "Não é possível alterar checklist de uma tarefa concluída ou ordem cancelada.",
+      409,
+      "CHECKLIST_LOCKED"
     );
   }
 
@@ -819,6 +866,59 @@ export async function toggleChecklistItem(params: {
       completedAt: params.completed ? new Date() : null,
       completedById: params.completed ? params.actorId : null,
     },
+  });
+}
+
+export async function cancelProductionOrder(params: {
+  tenantId: string;
+  productionOrderId: string;
+  actorId: string;
+  actorName: string;
+  reason: string;
+}) {
+  const db = await getDb();
+  const order = await db.productionOrder.findFirst({
+    where: { id: params.productionOrderId, tenantId: params.tenantId },
+  });
+  if (!order) {
+    throw new DomainError("Ordem não encontrada.", 404, "ORDER_NOT_FOUND");
+  }
+  if (order.status === "COMPLETED") {
+    throw new DomainError(
+      "Não é possível cancelar uma ordem já concluída.",
+      409,
+      "ORDER_ALREADY_COMPLETED"
+    );
+  }
+  if (order.status === "CANCELLED") {
+    throw new DomainError("Ordem já está cancelada.", 409, "ORDER_CANCELLED");
+  }
+
+  return db.$transaction(async (tx) => {
+    const cancelled = await tx.productionOrder.update({
+      where: { id: order.id },
+      data: { status: "CANCELLED" },
+    });
+
+    await tx.commercialOrder.update({
+      where: { id: order.commercialOrderId },
+      data: { status: "CANCELLED" },
+    });
+
+    await tx.taskMovementLog.create({
+      data: {
+        tenantId: params.tenantId,
+        productionOrderId: order.id,
+        actorId: params.actorId,
+        actorName: params.actorName,
+        action: "ORDER_CANCELLED",
+        fromStatus: order.status,
+        toStatus: "CANCELLED",
+        metadataJson: JSON.stringify({ reason: params.reason.trim() }),
+      },
+    });
+
+    return cancelled;
   });
 }
 

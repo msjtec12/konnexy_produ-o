@@ -2,6 +2,12 @@ import { z } from "zod";
 import { authorizeTerminalByCode, setTerminalCookie } from "@/lib/auth";
 import { handleApiError, jsonOk } from "@/lib/api-helpers";
 import { seedDatabaseIfEmpty } from "@/lib/seed-data";
+import { isDemoModeEnabled, isProductionRuntime } from "@/lib/env";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 const terminalSchema = z.object({
   code: z.string().min(3),
@@ -10,7 +16,20 @@ const terminalSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    await seedDatabaseIfEmpty();
+    const ip = getClientIp(request);
+    const rl = checkRateLimit({
+      key: `terminal:${ip}`,
+      maxRequests: 8,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSeconds);
+    }
+
+    if (!isProductionRuntime() && isDemoModeEnabled()) {
+      await seedDatabaseIfEmpty();
+    }
+
     const body = terminalSchema.parse(await request.json());
     const terminal = await authorizeTerminalByCode(body.code, body.token);
     if (!terminal) {

@@ -22,6 +22,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { Badge, PriorityBadge, StatusBadge } from "@/components/ui/primitives";
+import { QrScannerModal } from "@/components/operacao/QrScannerModal";
 import {
   createMutationId,
   enqueueOfflineMutation,
@@ -112,14 +113,24 @@ export default function OperacaoPage() {
     null
   );
 
-  // Terminal + PIN Auth
-  const [terminalCode, setTerminalCode] = useState("TERM-FABRICA-01");
-  const [terminalToken, setTerminalToken] = useState("AURORA-TERM-KEY-01");
+  // Terminal + PIN Auth (sem credenciais hardcoded em produção comercial)
+  const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+  const [terminalCode, setTerminalCode] = useState(
+    isDemoMode ? "TERM-FABRICA-01" : ""
+  );
+  const [terminalToken, setTerminalToken] = useState(
+    isDemoMode ? "AURORA-TERM-KEY-01" : ""
+  );
   const [pin, setPin] = useState("");
-  const [emailLogin, setEmailLogin] = useState("carlos@aurora.com.br");
-  const [passwordLogin, setPasswordLogin] = useState("Aurora@2026");
+  const [emailLogin, setEmailLogin] = useState(
+    isDemoMode ? "carlos@aurora.com.br" : ""
+  );
+  const [passwordLogin, setPasswordLogin] = useState(
+    isDemoMode ? "Aurora@2026" : ""
+  );
   const [authMode, setAuthMode] = useState<"pin" | "email">("pin");
   const [authError, setAuthError] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   // Modais/Ações de tarefa
   const [partialQty, setPartialQty] = useState<number>(1);
@@ -563,9 +574,11 @@ export default function OperacaoPage() {
                 >
                   Autorizar Terminal
                 </button>
-                <p className="text-xs text-slate-400">
-                  Demo pré-preenchido: TERM-FABRICA-01 / AURORA-TERM-KEY-01
-                </p>
+                {isDemoMode && (
+                  <p className="text-xs text-slate-400">
+                    Modo demo: TERM-FABRICA-01 / AURORA-TERM-KEY-01
+                  </p>
+                )}
               </form>
             ) : (
               <form
@@ -617,9 +630,11 @@ export default function OperacaoPage() {
                 >
                   ENTRAR NO TURNO
                 </button>
-                <p className="text-center text-xs text-slate-400">
-                  PINs demo: Carlos (1234) • Maria (5678)
-                </p>
+                {isDemoMode && (
+                  <p className="text-center text-xs text-slate-400">
+                    Modo demo: PIN 1234 ou 5678
+                  </p>
+                )}
               </form>
             )
           ) : (
@@ -733,15 +748,28 @@ export default function OperacaoPage() {
                     </div>
                   </div>
                   {(item.status === "CONFLICT" || item.status === "REJECTED") && (
-                    <button
-                      onClick={async () => {
-                        await removeOfflineMutation(item.clientMutationId);
-                        refreshQueue();
-                      }}
-                      className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white"
-                    >
-                      Descartar
-                    </button>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={async () => {
+                          await removeOfflineMutation(item.clientMutationId);
+                          await refreshQueue();
+                          await loadTasks();
+                          setSyncMessage("Estado atualizado a partir do servidor.");
+                        }}
+                        className="rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950"
+                      >
+                        Usar Servidor
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await removeOfflineMutation(item.clientMutationId);
+                          refreshQueue();
+                        }}
+                        className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white"
+                      >
+                        Descartar
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
@@ -758,7 +786,7 @@ export default function OperacaoPage() {
           </div>
         )}
 
-        {/* Leitura / Busca por QR Code da Ordem */}
+        {/* Leitura / Busca por QR Code da Ordem (Câmera + Leitor USB/Bluetooth + Digitação) */}
         <div className="flex gap-2">
           <div className="relative flex-1">
             <QrCode className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-amber-400" />
@@ -770,12 +798,31 @@ export default function OperacaoPage() {
             />
           </div>
           <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-2xl bg-amber-500 px-4 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+            aria-label="Abrir scanner QR Code por câmera"
+          >
+            <Camera className="h-4 w-4" /> Câmera
+          </button>
+          <button
             onClick={loadTasks}
             className="rounded-2xl bg-slate-800 px-4 text-xs font-bold text-white hover:bg-slate-700"
           >
             Buscar
           </button>
         </div>
+
+        {scannerOpen && (
+          <QrScannerModal
+            onDetected={(val) => {
+              setQrInput(val);
+              setScannerOpen(false);
+              setSyncMessage(`QR Code lido: ${val}`);
+            }}
+            onClose={() => setScannerOpen(false)}
+          />
+        )}
 
         {/* Filtros grandes (Minhas / Setor / Prioridade / Prazo) */}
         <div className="grid grid-cols-3 gap-2">

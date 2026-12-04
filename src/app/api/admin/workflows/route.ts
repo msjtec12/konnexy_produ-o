@@ -78,20 +78,42 @@ export async function PUT(request: Request) {
 
     const existing = await db.workflowTemplate.findFirst({
       where: { id: body.workflowId, tenantId: session.tenantId },
+      include: { _count: { select: { productionOrders: true } } },
     });
     if (!existing) {
       return jsonOk({ error: "Fluxo não encontrado." }, 404);
     }
 
     const updated = await db.$transaction(async (tx) => {
-      await tx.workflowTemplate.update({
-        where: { id: existing.id },
-        data: {
-          name: body.name ?? existing.name,
-          status: body.status ?? existing.status,
-          version: { increment: 1 },
-        },
-      });
+      // Imutabilidade de ordens ativas: se já existem OPs vinculadas a este template,
+      // cria automaticamente uma NOVA versão do fluxo e preserva intacta a versão anterior.
+      let targetWorkflowId = existing.id;
+
+      if (existing._count.productionOrders > 0) {
+        await tx.workflowTemplate.update({
+          where: { id: existing.id },
+          data: { isDefault: false },
+        });
+        const cloned = await tx.workflowTemplate.create({
+          data: {
+            tenantId: session.tenantId,
+            name: body.name ?? existing.name,
+            version: existing.version + 1,
+            status: body.status ?? "PUBLISHED",
+            isDefault: true,
+          },
+        });
+        targetWorkflowId = cloned.id;
+      } else {
+        await tx.workflowTemplate.update({
+          where: { id: existing.id },
+          data: {
+            name: body.name ?? existing.name,
+            status: body.status ?? existing.status,
+            version: { increment: 1 },
+          },
+        });
+      }
 
       // Upsert public stages by slug
       const pubStageBySlug = new Map<string, string>();
@@ -99,7 +121,7 @@ export async function PUT(request: Request) {
         const saved = await tx.publicStage.upsert({
           where: {
             workflowTemplateId_slug: {
-              workflowTemplateId: existing.id,
+              workflowTemplateId: targetWorkflowId,
               slug: ps.slug,
             },
           },
@@ -112,7 +134,7 @@ export async function PUT(request: Request) {
           },
           create: {
             tenantId: session.tenantId,
-            workflowTemplateId: existing.id,
+            workflowTemplateId: targetWorkflowId,
             slug: ps.slug,
             name: ps.name,
             description: ps.description ?? null,
@@ -134,7 +156,7 @@ export async function PUT(request: Request) {
         const saved = await tx.workflowStageNode.upsert({
           where: {
             workflowTemplateId_key: {
-              workflowTemplateId: existing.id,
+              workflowTemplateId: targetWorkflowId,
               key: node.key,
             },
           },
@@ -155,7 +177,7 @@ export async function PUT(request: Request) {
           },
           create: {
             tenantId: session.tenantId,
-            workflowTemplateId: existing.id,
+            workflowTemplateId: targetWorkflowId,
             key: node.key,
             name: node.name,
             sectorId: node.sectorId ?? null,
@@ -179,7 +201,7 @@ export async function PUT(request: Request) {
       await tx.workflowStageEdge.deleteMany({
         where: {
           tenantId: session.tenantId,
-          workflowTemplateId: existing.id,
+          workflowTemplateId: targetWorkflowId,
         },
       });
 
@@ -190,7 +212,7 @@ export async function PUT(request: Request) {
           await tx.workflowStageEdge.create({
             data: {
               tenantId: session.tenantId,
-              workflowTemplateId: existing.id,
+              workflowTemplateId: targetWorkflowId,
               sourceNodeId: srcId,
               targetNodeId: dstId,
               label: edge.label ?? null,
@@ -200,7 +222,7 @@ export async function PUT(request: Request) {
       }
 
       return tx.workflowTemplate.findUnique({
-        where: { id: existing.id },
+        where: { id: targetWorkflowId },
         include: {
           publicStages: { orderBy: { orderIndex: "asc" } },
           nodes: true,

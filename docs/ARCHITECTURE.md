@@ -84,6 +84,11 @@ Principais entidades e relacionamentos:
 
 O motor (`src/lib/workflow-engine.ts`) garante:
 
+1. **Concorrência Atômica e Transações ACID**: toda transição de tarefa executa `tx.productionTask.updateMany` condicionado a `(id, tenantId, version, status)` dentro de `db.$transaction`, impedindo conclusão duplicada ou condição de corrida entre dois operadores simultâneos (`CONCURRENT_MODIFICATION` / HTTP 409).
+2. **Imutabilidade de Fluxos em Ordens Ativas**: ao editar um `WorkflowTemplate` no editor visual React Flow (`/api/admin/workflows`) que já possua `ProductionOrder`s vinculadas, o backend cria automaticamente uma nova versão do template (`version + 1`) preservando intacto o grafo das ordens em andamento.
+3. **Cancelamento Atômico**: `cancelProductionOrder` encerra a ordem de produção e o pedido comercial na mesma transação e bloqueia quaisquer movimentações futuras de tarefas ou checklists.
+4. **Separação Estrita de Ambientes (`src/lib/env.ts`)**: em `production`, o sistema exige `DATABASE_URL` PostgreSQL real (Neon) e `AUTH_SECRET` forte (>= 32 chars), proibindo fallback PGlite/`/tmp` e bloqueando seed de demonstração. O aplicativo Windows em modo comercial (`-Mode connected`) aponta para o backend compartilhado com Neon como fonte única de verdade.
+
 1. Ao criar uma `ProductionOrder` a partir de um `CommercialOrder` e de um `WorkflowTemplate` publicado:
    - Instancia todas as `ProductionTask` correspondentes aos nós do grafo.
    - Etapas sem predecessoras entram como `READY`; demais entram como `LOCKED`.

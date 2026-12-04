@@ -5,6 +5,11 @@ import {
   setSessionCookie,
 } from "@/lib/auth";
 import { handleApiError, jsonOk } from "@/lib/api-helpers";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 const pinSchema = z.object({
   pin: z.string().min(4).max(8),
@@ -13,6 +18,16 @@ const pinSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rl = checkRateLimit({
+      key: `pin:${ip}`,
+      maxRequests: 8,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSeconds);
+    }
+
     const terminal = await getTerminalFromCookies();
     if (!terminal) {
       return jsonOk(

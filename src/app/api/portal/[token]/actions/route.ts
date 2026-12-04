@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { handleApiError, jsonOk } from "@/lib/api-helpers";
 import { performCustomerPortalAction } from "@/lib/workflow-engine";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 const portalActionSchema = z.object({
   verificationCode: z.string().min(4),
@@ -33,7 +38,17 @@ export async function POST(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
+    const ip = getClientIp(request);
     const { token } = await context.params;
+    const rl = checkRateLimit({
+      key: `portal-action:${ip}:${token.slice(0, 12)}`,
+      maxRequests: 10,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSeconds);
+    }
+
     const body = portalActionSchema.parse(await request.json());
 
     const result = await performCustomerPortalAction({
