@@ -1,0 +1,730 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TenantPlan {
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+enum UserRole {
+  MASTER_ADMIN
+  ADMIN
+  COMMERCIAL
+  SUPERVISOR
+  OPERATOR
+}
+
+enum WorkflowStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CommercialOrderStatus {
+  DRAFT
+  CONFIRMED
+  IN_PRODUCTION
+  DELIVERED
+  CANCELLED
+}
+
+enum ProductionOrderStatus {
+  PLANNED
+  IN_PROGRESS
+  BLOCKED
+  READY_FOR_DELIVERY
+  DELIVERY_SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum PriorityLevel {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  LOCKED
+  READY
+  IN_PROGRESS
+  PAUSED
+  BLOCKED
+  COMPLETED
+  REJECTED
+}
+
+enum AttachmentKind {
+  PROJECT_DOC
+  PHOTO_EVIDENCE
+  CUSTOMER_DOC
+}
+
+enum IssueType {
+  BLOCKER
+  SUPPORT_REQUEST
+  MATERIAL_SHORTAGE
+  QUALITY_DEFECT
+  MACHINE_FAILURE
+  OTHER
+}
+
+enum IssueSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IssueStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+}
+
+enum QualityResult {
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+}
+
+enum DeliveryStatus {
+  SCHEDULED
+  CUSTOMER_CONFIRMED
+  RESCHEDULE_REQUESTED
+  COMPLETED
+}
+
+enum OutboxStatus {
+  PENDING
+  DISPATCHED
+  FAILED
+}
+
+enum NotificationChannel {
+  INTERNAL
+  WHATSAPP
+  EMAIL
+  WEB_PUSH
+  ACTIVEPIECES
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+  SENT
+  SKIPPED_UNCONFIGURED
+  SKIPPED_NO_CONSENT
+  FAILED
+}
+
+model Tenant {
+  id           String     @id @default(cuid())
+  name         String
+  slug         String     @unique
+  plan         TenantPlan @default(PRO)
+  active       Boolean    @default(true)
+  logoUrl      String?
+  primaryColor String     @default("#0f172a")
+  accentColor  String     @default("#0284c7")
+  tvTokenHash  String?    @unique
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  users            User[]
+  sectors          Sector[]
+  terminals        AuthorizedTerminal[]
+  customers        Customer[]
+  workflows        WorkflowTemplate[]
+  publicStages     PublicStage[]
+  stageNodes       WorkflowStageNode[]
+  stageEdges       WorkflowStageEdge[]
+  commercialOrders CommercialOrder[]
+  productionOrders ProductionOrder[]
+  tasks            ProductionTask[]
+  checklistItems   TaskChecklistItem[]
+  attachments      TaskAttachment[]
+  movements        TaskMovementLog[]
+  issues           ProductionIssue[]
+  inspections      QualityInspection[]
+  publicTimeline   PublicTimelineEntry[]
+  portalTokens     CustomerPortalToken[]
+  approvals        CustomerProjectApproval[]
+  deliveries       DeliverySchedule[]
+  surveys          CustomerSatisfactionSurvey[]
+  supportMessages  CustomerSupportMessage[]
+  outboxEvents     OutboxEvent[]
+  syncLogs         SyncMutationLog[]
+  notifications    Notification[]
+}
+
+model Sector {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  name               String
+  code               String
+  dailyCapacityHours Int      @default(40)
+  dailyCapacityUnits Int      @default(20)
+  color              String   @default("#2563eb")
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+
+  tenant     Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users      User[]
+  terminals  AuthorizedTerminal[]
+  stageNodes WorkflowStageNode[]
+  tasks      ProductionTask[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  sectorId     String?
+  email        String   @unique
+  name         String
+  passwordHash String
+  pinHash      String?
+  role         UserRole
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant                  Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sector                  Sector?             @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+  createdCommercialOrders CommercialOrder[]   @relation("CommercialOrderCreator")
+  createdProductionOrders ProductionOrder[]   @relation("ProductionOrderCreator")
+  assignedTasks           ProductionTask[]    @relation("TaskAssignee")
+  reportedIssues          ProductionIssue[]   @relation("IssueReporter")
+  resolvedIssues          ProductionIssue[]   @relation("IssueResolver")
+  inspections             QualityInspection[] @relation("QualityInspector")
+  notifications           Notification[]      @relation("NotificationRecipient")
+
+  @@index([tenantId, role])
+}
+
+model AuthorizedTerminal {
+  id                String    @id @default(cuid())
+  tenantId          String
+  sectorId          String?
+  name              String
+  code              String    @unique
+  tokenHash         String    @unique
+  autoLogoutMinutes Int       @default(15)
+  active            Boolean   @default(true)
+  lastSeenAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sector Sector? @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+}
+
+model Customer {
+  id               String   @id @default(cuid())
+  tenantId         String
+  name             String
+  email            String?
+  phone            String?
+  verificationCode String   // Últimos 4 dígitos do documento/telefone para verificação em ações sensíveis
+  consentWhatsapp  Boolean  @default(false)
+  consentEmail     Boolean  @default(true)
+  consentWebPush   Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  commercialOrders CommercialOrder[]
+  notifications    Notification[]
+
+  @@index([tenantId])
+}
+
+model WorkflowTemplate {
+  id        String         @id @default(cuid())
+  tenantId  String
+  name      String
+  version   Int            @default(1)
+  status    WorkflowStatus @default(DRAFT)
+  isDefault Boolean        @default(false)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publicStages     PublicStage[]
+  nodes            WorkflowStageNode[]
+  edges            WorkflowStageEdge[]
+  productionOrders ProductionOrder[]
+
+  @@index([tenantId, status])
+}
+
+model PublicStage {
+  id                      String   @id @default(cuid())
+  tenantId                String
+  workflowTemplateId      String
+  slug                    String
+  name                    String
+  description             String?
+  orderIndex              Int
+  color                   String   @default("#0284c7")
+  notifyCustomerByDefault Boolean  @default(true)
+  createdAt               DateTime @default(now())
+
+  tenant           Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflowTemplate WorkflowTemplate      @relation(fields: [workflowTemplateId], references: [id], onDelete: Cascade)
+  stageNodes       WorkflowStageNode[]
+  ordersAtStage    ProductionOrder[]     @relation("CurrentPublicStage")
+  timelineEntries  PublicTimelineEntry[]
+
+  @@unique([workflowTemplateId, slug])
+  @@index([tenantId, workflowTemplateId])
+}
+
+model WorkflowStageNode {
+  id                       String   @id @default(cuid())
+  tenantId                 String
+  workflowTemplateId       String
+  sectorId                 String?
+  publicStageId            String?
+  key                      String
+  name                     String
+  positionX                Float    @default(0)
+  positionY                Float    @default(0)
+  estimatedHours           Float    @default(4)
+  defaultChecklistJson     String   @default("[]")
+  notifyCustomerOnEnter    Boolean  @default(false)
+  exposeBlockersToCustomer Boolean  @default(false)
+  exposeDelaysToCustomer   Boolean  @default(true)
+  exposeReworkToCustomer   Boolean  @default(false)
+  isQualityGate            Boolean  @default(false)
+  requiresConfirmation     Boolean  @default(false)
+  createdAt                DateTime @default(now())
+
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflowTemplate WorkflowTemplate    @relation(fields: [workflowTemplateId], references: [id], onDelete: Cascade)
+  sector           Sector?             @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+  publicStage      PublicStage?        @relation(fields: [publicStageId], references: [id], onDelete: SetNull)
+  outgoingEdges    WorkflowStageEdge[] @relation("EdgeSource")
+  incomingEdges    WorkflowStageEdge[] @relation("EdgeTarget")
+  tasks            ProductionTask[]
+
+  @@unique([workflowTemplateId, key])
+  @@index([tenantId, workflowTemplateId])
+}
+
+model WorkflowStageEdge {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  workflowTemplateId String
+  sourceNodeId       String
+  targetNodeId       String
+  label              String?
+  createdAt          DateTime @default(now())
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflowTemplate WorkflowTemplate  @relation(fields: [workflowTemplateId], references: [id], onDelete: Cascade)
+  sourceNode       WorkflowStageNode @relation("EdgeSource", fields: [sourceNodeId], references: [id], onDelete: Cascade)
+  targetNode       WorkflowStageNode @relation("EdgeTarget", fields: [targetNodeId], references: [id], onDelete: Cascade)
+
+  @@unique([workflowTemplateId, sourceNodeId, targetNodeId])
+  @@index([tenantId, workflowTemplateId])
+}
+
+model CommercialOrder {
+  id                   String                @id @default(cuid())
+  tenantId             String
+  customerId           String
+  orderNumber          String
+  title                String
+  description          String?
+  productsJson         String                @default("[]")
+  internalCostCents    Int                   @default(0)
+  totalValueCents      Int                   @default(0)
+  promisedDeliveryDate DateTime
+  status               CommercialOrderStatus @default(CONFIRMED)
+  createdById          String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy       User?            @relation("CommercialOrderCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  productionOrder ProductionOrder?
+
+  @@unique([tenantId, orderNumber])
+  @@index([tenantId, status])
+}
+
+model ProductionOrder {
+  id                      String                @id @default(cuid())
+  tenantId                String
+  commercialOrderId       String                @unique
+  workflowTemplateId      String
+  code                    String
+  qrCodePayload           String                @unique
+  status                  ProductionOrderStatus @default(PLANNED)
+  priority                PriorityLevel         @default(NORMAL)
+  currentPublicStageId    String?
+  plannedStartDate        DateTime              @default(now())
+  estimatedCompletionDate DateTime
+  promisedDeliveryDate    DateTime
+  completedAt             DateTime?
+  createdById             String?
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+
+  tenant             Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  commercialOrder    CommercialOrder             @relation(fields: [commercialOrderId], references: [id], onDelete: Cascade)
+  workflowTemplate   WorkflowTemplate            @relation(fields: [workflowTemplateId], references: [id], onDelete: Restrict)
+  currentPublicStage PublicStage?                @relation("CurrentPublicStage", fields: [currentPublicStageId], references: [id], onDelete: SetNull)
+  createdBy          User?                       @relation("ProductionOrderCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  tasks              ProductionTask[]
+  attachments        TaskAttachment[]
+  movements          TaskMovementLog[]
+  issues             ProductionIssue[]
+  inspections        QualityInspection[]
+  publicTimeline     PublicTimelineEntry[]
+  portalTokens       CustomerPortalToken[]
+  approvals          CustomerProjectApproval[]
+  delivery           DeliverySchedule?
+  survey             CustomerSatisfactionSurvey?
+  supportMessages    CustomerSupportMessage[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, priority])
+}
+
+model ProductionTask {
+  id                 String        @id @default(cuid())
+  tenantId           String
+  productionOrderId  String
+  stageNodeId        String
+  sectorId           String?
+  title              String
+  status             TaskStatus    @default(LOCKED)
+  priority           PriorityLevel @default(NORMAL)
+  assignedToId       String?
+  plannedQuantity    Int           @default(1)
+  completedQuantity  Int           @default(0)
+  isPartial          Boolean       @default(false)
+  isRework           Boolean       @default(false)
+  dueDate            DateTime?
+  startedAt          DateTime?
+  pausedAt           DateTime?
+  completedAt        DateTime?
+  totalActiveSeconds Int           @default(0)
+  version            Int           @default(1)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder     @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+  stageNode       WorkflowStageNode   @relation(fields: [stageNodeId], references: [id], onDelete: Restrict)
+  sector          Sector?             @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+  assignedTo      User?               @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  checklistItems  TaskChecklistItem[]
+  attachments     TaskAttachment[]
+  movements       TaskMovementLog[]
+  issues          ProductionIssue[]
+  inspections     QualityInspection[]
+
+  @@index([tenantId, productionOrderId])
+  @@index([tenantId, assignedToId, status])
+  @@index([tenantId, sectorId, status])
+}
+
+model TaskChecklistItem {
+  id            String    @id @default(cuid())
+  tenantId      String
+  taskId        String
+  label         String
+  required      Boolean   @default(true)
+  completed     Boolean   @default(false)
+  completedAt   DateTime?
+  completedById String?
+  createdAt     DateTime  @default(now())
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  task   ProductionTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, taskId])
+}
+
+model TaskAttachment {
+  id                String         @id @default(cuid())
+  tenantId          String
+  productionOrderId String
+  taskId            String?
+  kind              AttachmentKind
+  title             String
+  fileUrl           String
+  mimeType          String         @default("image/png")
+  isCustomerVisible Boolean        @default(false)
+  uploadedById      String?
+  createdAt         DateTime       @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+  task            ProductionTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, productionOrderId])
+}
+
+model TaskMovementLog {
+  id                String   @id @default(cuid())
+  tenantId          String
+  productionOrderId String
+  taskId            String?
+  actorId           String?
+  actorName         String
+  action            String
+  fromStatus        String?
+  toStatus          String?
+  metadataJson      String   @default("{}")
+  confirmed         Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+  task            ProductionTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, productionOrderId, createdAt])
+}
+
+model ProductionIssue {
+  id                String        @id @default(cuid())
+  tenantId          String
+  productionOrderId String
+  taskId            String?
+  reportedById      String?
+  type              IssueType     @default(BLOCKER)
+  severity          IssueSeverity @default(HIGH)
+  title             String
+  description       String
+  status            IssueStatus   @default(OPEN)
+  isBlocking        Boolean       @default(true)
+  isCustomerVisible Boolean       @default(false)
+  resolutionNotes   String?
+  resolvedById      String?
+  resolvedAt        DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+  task            ProductionTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  reportedBy      User?           @relation("IssueReporter", fields: [reportedById], references: [id], onDelete: SetNull)
+  resolvedBy      User?           @relation("IssueResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+  @@index([tenantId, productionOrderId])
+}
+
+model QualityInspection {
+  id                String        @id @default(cuid())
+  tenantId          String
+  productionOrderId String
+  taskId            String
+  inspectorId       String?
+  result            QualityResult
+  notes             String?
+  reworkTaskId      String?
+  createdAt         DateTime      @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+  task            ProductionTask  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  inspector       User?           @relation("QualityInspector", fields: [inspectorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, productionOrderId])
+}
+
+model PublicTimelineEntry {
+  id                String   @id @default(cuid())
+  tenantId          String
+  productionOrderId String
+  publicStageId     String?
+  title             String
+  message           String
+  eventType         String   @default("STAGE_UPDATE")
+  createdAt         DateTime @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+  publicStage     PublicStage?    @relation(fields: [publicStageId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, productionOrderId, createdAt])
+}
+
+model CustomerPortalToken {
+  id                String    @id @default(cuid())
+  tenantId          String
+  productionOrderId String
+  tokenHash         String    @unique
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  lastAccessedAt    DateTime?
+  createdAt         DateTime  @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productionOrderId])
+}
+
+model CustomerProjectApproval {
+  id                String         @id @default(cuid())
+  tenantId          String
+  productionOrderId String
+  title             String
+  documentUrl       String?
+  status            ApprovalStatus @default(PENDING)
+  customerNotes     String?
+  respondedAt       DateTime?
+  verifiedByMethod  String?
+  createdAt         DateTime       @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productionOrderId])
+}
+
+model DeliverySchedule {
+  id                  String         @id @default(cuid())
+  tenantId            String
+  productionOrderId   String         @unique
+  scheduledDate       DateTime
+  windowLabel         String         @default("09:00 - 12:00")
+  address             String
+  installerTeam       String?
+  status              DeliveryStatus @default(SCHEDULED)
+  customerConfirmedAt DateTime?
+  customerNotes       String?
+  receivedConfirmedAt DateTime?
+  receivedByName      String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, scheduledDate])
+}
+
+model CustomerSatisfactionSurvey {
+  id                String   @id @default(cuid())
+  tenantId          String
+  productionOrderId String   @unique
+  rating            Int
+  comment           String?
+  submittedAt       DateTime @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model CustomerSupportMessage {
+  id                String   @id @default(cuid())
+  tenantId          String
+  productionOrderId String
+  senderType        String   // CUSTOMER | COMPANY
+  senderName        String
+  message           String
+  createdAt         DateTime @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  productionOrder ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productionOrderId, createdAt])
+}
+
+model OutboxEvent {
+  id             String       @id @default(cuid())
+  tenantId       String
+  eventName      String
+  idempotencyKey String       @unique
+  payloadJson    String
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  dispatchedAt   DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([tenantId, eventName])
+}
+
+model EventProcessingLog {
+  id             String   @id @default(cuid())
+  eventId        String
+  consumerName   String
+  idempotencyKey String?
+  status         String   @default("PROCESSED")
+  errorMessage   String?
+  processedAt    DateTime @default(now())
+
+  @@unique([eventId, consumerName])
+  @@index([idempotencyKey])
+}
+
+model SyncMutationLog {
+  id               String   @id @default(cuid())
+  tenantId         String
+  clientMutationId String   @unique
+  actorId          String?
+  endpoint         String
+  status           String
+  responseJson     String
+  createdAt        DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+model Notification {
+  id              String              @id @default(cuid())
+  tenantId        String
+  recipientUserId String?
+  recipientRole   UserRole?
+  customerId      String?
+  channel         NotificationChannel @default(INTERNAL)
+  title           String
+  body            String
+  linkUrl         String?
+  status          NotificationStatus  @default(UNREAD)
+  providerDetails String?
+  readAt          DateTime?
+  createdAt       DateTime            @default(now())
+
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  recipientUser User?     @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, recipientUserId, status])
+  @@index([tenantId, recipientRole, status])
+  @@index([tenantId, channel, createdAt])
+}

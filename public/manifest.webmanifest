@@ -1,0 +1,18 @@
+{
+  "name": "Konnexy Produção — Operação",
+  "short_name": "Konnexy Op",
+  "description": "Modo operacional mobile-first para chão de fábrica com suporte offline.",
+  "start_url": "/operacao",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#0f172a",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
