@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PGlite } from "@electric-sql/pglite";
@@ -95,7 +96,9 @@ function getOrCreateClient(): PrismaClient {
 
   const localBaseDir =
     process.env.KONNEXY_DATA_DIR?.trim() ||
-    path.join(process.cwd(), ".data");
+    (process.env.VERCEL
+      ? path.join(os.tmpdir(), "konnexy-producao")
+      : path.join(process.cwd(), ".data"));
 
   const dataDir =
     dbUrl === "pglite://memory"
