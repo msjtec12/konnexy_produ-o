@@ -1,0 +1,33 @@
+name: Homologacao comercial
+on:
+  push:
+    branches: [feature/operational-experience-v2, main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      APP_ENV: development
+      DATABASE_URL: pglite://local
+      KONNEXY_DATA_DIR: ${{ runner.temp }}/konnexy-homologation
+      KONNEXY_ALLOW_DEMO_MODE: "true"
+      NEXT_PUBLIC_DEMO_MODE: "true"
+      AUTH_SECRET: local-ci-test-only-not-a-production-secret
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --version && npm --version
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run db:seed
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
