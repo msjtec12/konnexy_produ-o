@@ -24,6 +24,7 @@ function buildDomainFunction(eventName: KonnexyEventName) {
     {
       id: `konnexy-${slug}`,
       retries: 4,
+      concurrency: { limit: 1, key: "event.data.idempotencyKey" },
     },
     { event: eventName },
     async ({ event, step }) => {
@@ -48,17 +49,21 @@ export const deadlineMonitorCron = inngest.createFunction(
   {
     id: "konnexy-deadline-monitor",
     retries: 2,
+    concurrency: { limit: 1 },
   },
   { cron: "0 */2 * * *" },
   async ({ step }) => {
-    const outbox = await step.run("drain-pending-outbox", async () => {
-      return dispatchPendingOutboxEvents(50);
-    });
     const deadlines = await step.run("scan-deadlines", async () => {
       return scanUpcomingDeadlines();
     });
-    return { outbox, deadlines };
+    return { deadlines };
   }
 );
 
-export const allInngestFunctions = [...domainFunctions, deadlineMonitorCron];
+export const outboxMonitorCron = inngest.createFunction(
+  { id: "konnexy-outbox-monitor", retries: 3, concurrency: { limit: 1 } },
+  { cron: "*/5 * * * *" },
+  async ({ step }) => step.run("drain-pending-outbox", async () => dispatchPendingOutboxEvents(50))
+);
+
+export const allInngestFunctions = [...domainFunctions, deadlineMonitorCron, outboxMonitorCron];
