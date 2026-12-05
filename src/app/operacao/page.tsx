@@ -106,6 +106,7 @@ export default function OperacaoPage() {
   const [priorityFilter, setPriorityFilter] = useState<string>("ALL");
   const [dueFilter, setDueFilter] = useState<string>("all");
   const [qrInput, setQrInput] = useState("");
+  const [qrSearch, setQrSearch] = useState("");
   const [isOnline, setIsOnline] = useState(true);
   const [pendingQueue, setPendingQueue] = useState<OfflineMutation[]>([]);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
@@ -153,7 +154,7 @@ export default function OperacaoPage() {
     const params = new URLSearchParams({ scope });
     if (priorityFilter !== "ALL") params.set("priority", priorityFilter);
     if (dueFilter !== "all") params.set("due", dueFilter);
-    if (qrInput.trim()) params.set("qr", qrInput.trim());
+    if (qrSearch.trim()) params.set("qr", qrSearch.trim());
 
     try {
       const res = await fetch(`/api/operacao/tasks?${params.toString()}`, {
@@ -177,7 +178,7 @@ export default function OperacaoPage() {
         );
       }
     }
-  }, [scope, priorityFilter, dueFilter, qrInput]);
+  }, [scope, priorityFilter, dueFilter, qrSearch]);
 
   const loadSession = useCallback(async () => {
     setLoading(true);
@@ -303,7 +304,16 @@ export default function OperacaoPage() {
   async function handleSwitchOperator() {
     await fetch("/api/auth/logout", { method: "POST" });
     setAuth((prev) => ({ ...prev, user: null }));
+    setTasks([]);
     setSelectedTaskId(null);
+    setQrInput("");
+    setQrSearch("");
+    setShowIssueForm(false);
+    setConfirmCompleteOpen(false);
+    setScannerOpen(false);
+    setIssueTitle("");
+    setIssueDesc("");
+    setSyncMessage(null);
     setPin("");
   }
 
@@ -787,11 +797,18 @@ export default function OperacaoPage() {
         )}
 
         {/* Leitura / Busca por QR Code da Ordem (Câmera + Leitor USB/Bluetooth + Digitação) */}
-        <div className="flex gap-2">
-          <div className="relative flex-1">
+        <form className="flex flex-wrap gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          setSelectedTaskId(null);
+          const next = qrInput.trim();
+          if (next === qrSearch) void loadTasks();
+          else setQrSearch(next);
+        }}>
+          <div className="relative min-w-[180px] flex-1">
             <QrCode className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-amber-400" />
             <input
               value={qrInput}
+              aria-label="Código da ordem de produção"
               onChange={(e) => setQrInput(e.target.value)}
               placeholder="Ler QR Code ou código (ex: OP-2026-0001)"
               className="w-full rounded-2xl border border-slate-700 bg-slate-900 py-3.5 pl-11 pr-4 text-sm font-semibold text-white placeholder:text-slate-500"
@@ -806,19 +823,22 @@ export default function OperacaoPage() {
             <Camera className="h-4 w-4" /> Câmera
           </button>
           <button
-            onClick={loadTasks}
-            className="rounded-2xl bg-slate-800 px-4 text-xs font-bold text-white hover:bg-slate-700"
+            type="submit"
+            className="rounded-2xl bg-slate-800 px-4 py-3 text-xs font-bold text-white hover:bg-slate-700"
           >
             Buscar
           </button>
-        </div>
+          {qrSearch && <button type="button" onClick={() => { setQrInput(""); setQrSearch(""); setSelectedTaskId(null); }} className="w-full rounded-xl border border-slate-700 py-2 text-sm text-slate-300">Limpar busca por ordem</button>}
+        </form>
 
         {scannerOpen && (
           <QrScannerModal
             onDetected={(val) => {
               setQrInput(val);
+              setQrSearch(val.trim());
+              setSelectedTaskId(null);
               setScannerOpen(false);
-              setSyncMessage(`QR Code lido: ${val}`);
+              setSyncMessage("Código recebido. Consultando as tarefas da ordem.");
             }}
             onClose={() => setScannerOpen(false)}
           />
@@ -856,7 +876,7 @@ export default function OperacaoPage() {
                   : "bg-slate-900 text-slate-300 border border-slate-800"
               }`}
             >
-              {p === "ALL" ? "Todas Prioridades" : p}
+              {{ ALL: "Todas prioridades", URGENT: "Urgente", HIGH: "Alta", NORMAL: "Normal" }[p] ?? p}
             </button>
           ))}
           {["all", "today", "late"].map((d) => (
