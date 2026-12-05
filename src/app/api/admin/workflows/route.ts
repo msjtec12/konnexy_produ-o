@@ -76,6 +76,51 @@ export async function PUT(request: Request) {
     const body = saveWorkflowSchema.parse(await request.json());
     const db = await getDb();
 
+    // Validate the graph on the server as well as in the visual editor.
+    const keys = new Set(body.nodes.map((node) => node.key));
+    const slugs = new Set(body.publicStages.map((stage) => stage.slug));
+    if (!keys.size || keys.size !== body.nodes.length || slugs.size !== body.publicStages.length) {
+      return jsonOk({ error: "Fluxo vazio ou identificadores duplicados." }, 400);
+    }
+    const graph = new Map<string, string[]>(Array.from(keys, (key) => [key, []]));
+    const indegree = new Map<string, number>(Array.from(keys, (key) => [key, 0]));
+    const connected = new Set<string>();
+    for (const edge of body.edges) {
+      const targets = graph.get(edge.sourceKey);
+      if (!targets || !keys.has(edge.targetKey) || edge.sourceKey === edge.targetKey || targets.includes(edge.targetKey)) {
+        return jsonOk({ error: "Dependência inválida ou duplicada." }, 400);
+      }
+      targets.push(edge.targetKey);
+      connected.add(edge.sourceKey);
+      connected.add(edge.targetKey);
+      indegree.set(edge.targetKey, indegree.get(edge.targetKey)! + 1);
+    }
+    if (keys.size > 1 && connected.size !== keys.size) {
+      return jsonOk({ error: "Existem etapas desconectadas." }, 400);
+    }
+    const ready = Array.from(keys).filter((key) => indegree.get(key) === 0);
+    let visited = 0;
+    while (ready.length) {
+      const key = ready.pop()!;
+      visited++;
+      for (const target of graph.get(key)!) {
+        const degree = indegree.get(target)! - 1;
+        indegree.set(target, degree);
+        if (degree === 0) ready.push(target);
+      }
+    }
+    if (visited !== keys.size) {
+      return jsonOk({ error: "O fluxo contém dependências circulares." }, 400);
+    }
+    if (body.nodes.some((node) => node.publicStageSlug && !slugs.has(node.publicStageSlug))) {
+      return jsonOk({ error: "Etapa pública inexistente." }, 400);
+    }
+    const sectorIds = [...new Set(body.nodes.flatMap((node) => node.sectorId ? [node.sectorId] : []))];
+    if (sectorIds.length) {
+      const count = await db.sector.count({ where: { tenantId: session.tenantId, id: { in: sectorIds } } });
+      if (count !== sectorIds.length) return jsonOk({ error: "Setor inválido para esta empresa." }, 400);
+    }
+
     const existing = await db.workflowTemplate.findFirst({
       where: { id: body.workflowId, tenantId: session.tenantId },
       include: { _count: { select: { productionOrders: true } } },
