@@ -63,6 +63,7 @@ interface SupervisorOverview {
     priority: string;
     promisedDeliveryDate: string;
     estimatedCompletionDate: string;
+    plannedStartDate: string;
     currentPublicStage?: { name: string } | null;
     commercialOrder: {
       orderNumber: string;
@@ -201,9 +202,10 @@ export default function SupervisorPage() {
   const [delayReason, setDelayReason] = useState("");
   const [newPromisedDate, setNewPromisedDate] = useState("");
   const [activeView, setActiveView] = useState<
-    "kanban" | "issues" | "capacity" | "deliveries" | "history"
+    "kanban" | "planning" | "issues" | "capacity" | "deliveries" | "history"
   >("kanban");
 
+  const [weekOffset, setWeekOffset] = useState(0);
   const loadOverview = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
@@ -288,7 +290,7 @@ export default function SupervisorPage() {
     taskId: string,
     assignedToId: string
   ) {
-    await fetch(`/api/supervisor/orders/${orderId}`, {
+    const res = await fetch(`/api/supervisor/orders/${orderId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -297,6 +299,10 @@ export default function SupervisorPage() {
         assignedToId: assignedToId || null,
       }),
     });
+    if (!res.ok) {
+      setBanner("Não foi possível reatribuir a tarefa. Confira as permissões e tente novamente.");
+      return;
+    }
     setBanner("Tarefa reatribuída com sucesso.");
     loadOrderDetail(orderId);
     loadOverview(true);
@@ -611,6 +617,7 @@ export default function SupervisorPage() {
         <div className="flex flex-wrap gap-2">
           {[
             { id: "kanban", label: "Kanban de Ordens", icon: Layers },
+            { id: "planning", label: "Planejamento semanal", icon: Calendar },
             {
               id: "issues",
               label: `Ocorrências & Bloqueios (${data.openIssues.length})`,
@@ -628,6 +635,7 @@ export default function SupervisorPage() {
                   setActiveView(
                     v.id as
                       | "kanban"
+                      | "planning"
                       | "issues"
                       | "capacity"
                       | "deliveries"
@@ -646,6 +654,58 @@ export default function SupervisorPage() {
             );
           })}
         </div>
+
+        {activeView === "planning" && (() => {
+          const monday = new Date();
+          monday.setHours(0, 0, 0, 0);
+          monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7 + weekOffset * 7);
+          const days = Array.from({ length: 7 }, (_, index) => {
+            const start = new Date(monday);
+            start.setDate(start.getDate() + index);
+            const end = new Date(start);
+            end.setDate(end.getDate() + 1);
+            return { start, end };
+          });
+          const orders = data.orders.filter((order) => {
+            const start = new Date(order.plannedStartDate);
+            const end = new Date(order.estimatedCompletionDate);
+            return !["CANCELLED", "COMPLETED"].includes(order.status) &&
+              start < days[6].end && end >= days[0].start;
+          });
+          return (
+            <Card className="p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="font-bold text-slate-900">Cronograma semanal de ordens</h2>
+                  <p className="text-xs text-slate-500">Datas planejadas registradas no sistema. Não representa capacidade reservada.</p></div>
+                <div className="flex items-center gap-2 text-sm">
+                  <button type="button" aria-label="Semana anterior" onClick={() => setWeekOffset((v) => v - 1)} className="rounded border px-3 py-2">←</button>
+                  <button type="button" onClick={() => setWeekOffset(0)} className="rounded border px-3 py-2">Hoje</button>
+                  <button type="button" aria-label="Próxima semana" onClick={() => setWeekOffset((v) => v + 1)} className="rounded border px-3 py-2">→</button>
+                </div>
+              </div>
+              <p className="mb-3 text-sm font-medium">{days[0].start.toLocaleDateString("pt-BR")} a {days[6].start.toLocaleDateString("pt-BR")}</p>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[740px] border-collapse text-xs">
+                  <thead><tr><th className="border p-2 text-left">Ordem / situação</th>{days.map(({ start }) => <th key={start.toISOString()} className="border p-2">{start.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit" })}</th>)}</tr></thead>
+                  <tbody>{orders.map((order) => {
+                    const start = new Date(order.plannedStartDate);
+                    const end = new Date(order.estimatedCompletionDate);
+                    const late = new Date(order.promisedDeliveryDate) < new Date();
+                    return <tr key={order.id}>
+                      <th scope="row" className="border p-2 text-left font-normal"><span className="font-bold">{order.code}</span><div>{order.commercialOrder.title}</div><StatusBadge status={order.status} />{late && <span className="ml-1 font-bold text-rose-700">Atrasada</span>}</th>
+                      {days.map((day) => {
+                        const active = start < day.end && end >= day.start;
+                        return <td key={day.start.toISOString()} className="border p-1">{active && <div aria-label="Produção planejada" className={`h-7 rounded ${order.status === "BLOCKED" ? "bg-amber-500" : late ? "bg-rose-600" : "bg-sky-600"}`} />}</td>;
+                      })}
+                    </tr>;
+                  })}</tbody>
+                </table>
+              </div>
+              {!orders.length && <p className="py-6 text-center text-sm text-slate-500">Nenhuma ordem ativa planejada para esta semana.</p>}
+              <p className="mt-3 text-xs text-slate-500">Azul: planejada · Amarelo: bloqueada · Vermelho: prazo prometido vencido.</p>
+            </Card>
+          );
+        })()}
 
         {activeView === "kanban" && (
           <div className="grid gap-4 lg:grid-cols-5">
