@@ -169,12 +169,46 @@ export function WorkflowFlowEditor({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const isValidConnection = useCallback(
+    (connection: Connection | Edge) => {
+      const { source, target } = connection;
+      if (!source || !target || source === target) return false;
+      if (edges.some((edge) => edge.source === source && edge.target === target)) return false;
+      const visited = new Set<string>();
+      const queue = [target];
+      while (queue.length) {
+        const current = queue.pop()!;
+        if (current === source) return false;
+        if (visited.has(current)) continue;
+        visited.add(current);
+        for (const edge of edges) if (edge.source === current) queue.push(edge.target);
+      }
+      return true;
+    },
+    [edges]
+  );
+
   const onConnect = useCallback(
     (connection: Connection) => {
-      setEdges((eds) => addEdge({ ...connection, animated: true }, eds));
+      if (!isValidConnection(connection)) return;
+      setEdges((eds) => addEdge({ ...connection, animated: false }, eds));
     },
-    [setEdges]
+    [isValidConnection, setEdges]
   );
+
+  const validationErrors = useMemo(() => {
+    const errors: string[] = [];
+    if (!nodes.length) errors.push("Adicione pelo menos uma etapa.");
+    for (const node of nodes) {
+      const name = node.data.label.split("\n")[0].trim();
+      if (name.length < 2) errors.push("Preencha o nome de todas as etapas.");
+      if (!Number.isFinite(node.data.estimatedHours) || node.data.estimatedHours < 0.5)
+        errors.push(`Informe uma duração válida para ${name}.`);
+      if (nodes.length > 1 && !edges.some((e) => e.source === node.id || e.target === node.id))
+        errors.push(`Conecte a etapa ${name} ao fluxo.`);
+    }
+    return [...new Set(errors)];
+  }, [nodes, edges]);
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null;
 
@@ -205,7 +239,7 @@ export function WorkflowFlowEditor({
 
   function addInternalStage() {
     const idx = nodes.length + 1;
-    const key = `etapa-${idx}-${Date.now().toString().slice(-3)}`;
+    const key = `etapa-${crypto.randomUUID()}`;
     const defaultPub = workflow.publicStages[0];
     const newNode: Node<FlowNodeData> = {
       id: key,
@@ -237,6 +271,7 @@ export function WorkflowFlowEditor({
   }
 
   async function saveWorkflow() {
+    if (validationErrors.length) return;
     setSaving(true);
     setFeedback(null);
     try {
@@ -320,7 +355,7 @@ export function WorkflowFlowEditor({
           <button
             type="button"
             onClick={saveWorkflow}
-            disabled={saving}
+            disabled={saving || validationErrors.length > 0}
             className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
           >
             <Save className="h-4 w-4" />
@@ -329,6 +364,12 @@ export function WorkflowFlowEditor({
         </div>
       </div>
 
+      {validationErrors.length > 0 && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          <strong>Revise antes de publicar:</strong>
+          <ul className="mt-1 list-disc pl-5">{validationErrors.map((error) => <li key={error}>{error}</li>)}</ul>
+        </div>
+      )}
       {feedback && (
         <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2 text-xs font-medium text-sky-800">
           {feedback}
@@ -343,6 +384,7 @@ export function WorkflowFlowEditor({
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            isValidConnection={isValidConnection}
             onNodeClick={(_evt, node) => setSelectedNodeId(node.id)}
             fitView
           >
